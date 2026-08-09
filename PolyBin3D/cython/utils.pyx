@@ -4,6 +4,10 @@ from __future__ import print_function
 import numpy as np
 cimport numpy as np
 cimport cython
+
+# Required when building against numpy 2.x: initialise the C API before any
+# array access, otherwise the extension segfaults or fails to import.
+np.import_array()
 from libc.math cimport sqrt
 from cython.parallel import prange
 
