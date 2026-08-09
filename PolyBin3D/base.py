@@ -144,12 +144,26 @@ class PolyBin3D():
 
         # Compute the Fourier-space coordinate grid (store only 1D arrays to save memory)
         if self.real_fft:
-            self.k_arrs = [np.ascontiguousarray(np.fft.fftshift(np.arange(-self.gridsize[i]//2,self.gridsize[i]//2))*self.kF[i]) for i in range(2)]
-            self.k_arrs += [np.ascontiguousarray(np.arange(0,self.gridsize[2]//2+1)*self.kF[2])]
+            n_arrs = [np.fft.fftshift(np.arange(-self.gridsize[i]//2,self.gridsize[i]//2)) for i in range(2)]
+            n_arrs += [np.arange(0,self.gridsize[2]//2+1)]
         else:
-            self.k_arrs = [np.ascontiguousarray(np.fft.fftshift(np.arange(-self.gridsize[i]//2,self.gridsize[i]//2))*self.kF[i]) for i in range(3)]
+            n_arrs = [np.fft.fftshift(np.arange(-self.gridsize[i]//2,self.gridsize[i]//2)) for i in range(3)]
+        self.k_arrs = [np.ascontiguousarray(n_arrs[i]*self.kF[i]) for i in range(3)]
         # Compute |k| grid from 1D arrays via broadcasting (avoids storing 3D k_grids)
-        self.modk_grid = np.sqrt(self.k_arrs[0][:,None,None]**2 + self.k_arrs[1][None,:,None]**2 + self.k_arrs[2][None,None,:]**2)
+        if np.allclose(self.kF, self.kF[0]):
+            # Isotropic (cubic) box: sum the *integer* mode indices first, then apply the
+            # single kF scalar once. Multiplying kF in per-axis before squaring and summing
+            # (the anisotropic path below) squares non-exact floats, so |k| can land ~1 ULP
+            # either side of a bin edge built as n*kF. Modes sitting exactly on a bin
+            # boundary are then mis-assigned: e.g. for a 48^3 grid with edges at integer
+            # multiples of kF, 40 modes with |n|^2=169 are spuriously included at
+            # L=256 Mpc/h, biasing the binned bispectrum by up to ~4%. Which box sizes are
+            # affected depends on the bit patterns of kF, so the error is silent and
+            # box-size dependent.
+            n_arrs = [n.astype(np.float64) for n in n_arrs]
+            self.modk_grid = np.sqrt(n_arrs[0][:,None,None]**2 + n_arrs[1][None,:,None]**2 + n_arrs[2][None,None,:]**2)*self.kF[0]
+        else:
+            self.modk_grid = np.sqrt(self.k_arrs[0][:,None,None]**2 + self.k_arrs[1][None,:,None]**2 + self.k_arrs[2][None,None,:]**2)
         if self.real_fft:
             self.degeneracy_factor = np.broadcast_to(np.asarray(1.+(self.k_arrs[2]>0), dtype=np.float64)[None,None,:], self.modk_grid.shape).copy()
         else:
